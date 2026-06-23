@@ -1,0 +1,52 @@
+:root {
+  --color-bg-canvas: #fffdf8;
+  --color-bg-paper: #fbf8ef;
+  --color-bg-warm: #f1eadf;
+  --color-text-primary: #54504c;
+  --color-text-secondary: #7d776f;
+  --color-text-inverse: #ffffff;
+  --color-board-empty: #cbc1b8;
+  --color-board-blocked: #ff9600;
+  --color-board-blocked-shadow: #d97800;
+  --color-board-dot: #00aeff;
+  --color-board-dot-shadow: #0687c5;
+  font-family: 'Arial Rounded MT Bold', 'Trebuchet MS', 'Verdana', sans-serif;
+  color: var(--color-text-primary);
+  background:
+    radial-gradient(circle at top left, rgba(255, 150, 0, 0.16), transparent 24rem),
+    radial-gradient(circle at bottom right, rgba(0, 174, 255, 0.11), transparent 20rem),
+    linear-gradient(180deg, #fffdf8, #f2eadf);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100vh;
+}
+
+#root {
+  width: 100%;
+}
+
+body {
+  margin: 0;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}

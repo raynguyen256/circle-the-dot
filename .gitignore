@@ -1,0 +1,9 @@
+# Ignore everything at the repository root by default.
+*
+
+# Keep the repository ignore rules themselves.
+!.gitignore
+
+# Publish only the web game project.
+!web/
+!web/**
