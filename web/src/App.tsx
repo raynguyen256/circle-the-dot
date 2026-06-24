@@ -14,8 +14,23 @@ import './App.css'
 type Screen = 'home' | 'difficulty' | 'game'
 
 type BestScores = Partial<Record<Difficulty, number>>
+type HistoryEntry = {
+  bestScores: BestScores
+  session: GameSession
+}
 
 const STORAGE_KEY = 'circle-the-dot.web.best-scores.v1'
+const MAX_UNDOS = 2
+const UNDO_PROMPTS = [
+  {
+    confirmLabel: 'Yes just incident',
+    message: 'I know this is just incident',
+  },
+  {
+    confirmLabel: 'I Am Stupid',
+    message: 'Now i know you are stupid',
+  },
+] as const
 const HOME_PREVIEW = createPreviewGame('hard', 7)
 const EASY_PREVIEW = createPreviewGame('easy', 11)
 const HARD_PREVIEW = createPreviewGame('hard', 19)
@@ -30,11 +45,25 @@ function App() {
   const [session, setSession] = useState<GameSession | null>(null)
   const [howToOpen, setHowToOpen] = useState(false)
   const [bestScores, setBestScores] = useState<BestScores>(() => loadBestScores())
+  const [history, setHistory] = useState<HistoryEntry[]>([])
+  const [undosUsed, setUndosUsed] = useState(0)
+  const [undoConfirmOpen, setUndoConfirmOpen] = useState(false)
+
+  const undoRemaining = MAX_UNDOS - undosUsed
+  const canUndo = undoRemaining > 0 && history.length > 0
+  const undoPrompt = UNDO_PROMPTS[undosUsed]
+
+  const resetUndoState = () => {
+    setHistory([])
+    setUndosUsed(0)
+    setUndoConfirmOpen(false)
+  }
 
   const startGame = (difficulty: Difficulty) => {
     startTransition(() => {
       setSelectedDifficulty(difficulty)
       setSession(createInitialGame(difficulty))
+      resetUndoState()
       setScreen('game')
       setHowToOpen(false)
     })
@@ -43,11 +72,13 @@ function App() {
   const restartGame = () => {
     startTransition(() => {
       setSession(createInitialGame(selectedDifficulty))
+      resetUndoState()
     })
   }
 
   const moveToDifficulty = () => {
     startTransition(() => {
+      resetUndoState()
       setScreen('difficulty')
       setHowToOpen(false)
     })
@@ -55,6 +86,7 @@ function App() {
 
   const moveHome = () => {
     startTransition(() => {
+      resetUndoState()
       setScreen('home')
       setHowToOpen(false)
       setSession(null)
@@ -62,27 +94,58 @@ function App() {
   }
 
   const handleCellPress = (row: number, col: number) => {
-    setSession((current) => {
-      if (!current) {
-        return current
-      }
+    if (!session) {
+      return
+    }
 
-      const nextSession = playGameTurn(current, row, col)
+    const nextSession = playGameTurn(session, row, col)
+    if (nextSession === session) {
+      return
+    }
 
-      if (nextSession.status === 'won') {
-        const currentBest = bestScores[nextSession.difficulty]
-        if (currentBest === undefined || nextSession.stepCount < currentBest) {
-          const nextScores = {
-            ...bestScores,
-            [nextSession.difficulty]: nextSession.stepCount,
-          }
+    setHistory((previousHistory) => [...previousHistory, { bestScores, session }])
+    setSession(nextSession)
 
-          setBestScores(nextScores)
-          saveBestScores(nextScores)
+    if (nextSession.status === 'won') {
+      const currentBest = bestScores[nextSession.difficulty]
+      if (currentBest === undefined || nextSession.stepCount < currentBest) {
+        const nextScores = {
+          ...bestScores,
+          [nextSession.difficulty]: nextSession.stepCount,
         }
-      }
 
-      return nextSession
+        setBestScores(nextScores)
+        saveBestScores(nextScores)
+      }
+    }
+  }
+
+  const requestUndo = () => {
+    if (!canUndo || !undoPrompt) {
+      return
+    }
+
+    setUndoConfirmOpen(true)
+  }
+
+  const cancelUndo = () => {
+    setUndoConfirmOpen(false)
+  }
+
+  const confirmUndo = () => {
+    const previousState = history.at(-1)
+    if (!previousState || !undoPrompt) {
+      setUndoConfirmOpen(false)
+      return
+    }
+
+    startTransition(() => {
+      setHistory((currentHistory) => currentHistory.slice(0, -1))
+      setSession(previousState.session)
+      setBestScores(previousState.bestScores)
+      saveBestScores(previousState.bestScores)
+      setUndosUsed((currentCount) => currentCount + 1)
+      setUndoConfirmOpen(false)
     })
   }
 
@@ -117,14 +180,21 @@ function App() {
           {screen === 'game' && session ? (
             <GameScreen
               bestScore={bestScores[session.difficulty]}
+              canUndo={canUndo}
               howToOpen={howToOpen}
-              session={session}
               onBack={moveHome}
               onCellPress={handleCellPress}
               onChangeLevel={moveToDifficulty}
               onCloseHowTo={() => setHowToOpen(false)}
               onOpenHowTo={() => setHowToOpen(true)}
               onRestart={restartGame}
+              onUndoCancel={cancelUndo}
+              onUndoConfirm={confirmUndo}
+              onUndoRequest={requestUndo}
+              session={session}
+              undoConfirmOpen={undoConfirmOpen}
+              undoPrompt={undoPrompt}
+              undoRemaining={undoRemaining}
             />
           ) : null}
         </div>
@@ -311,6 +381,7 @@ function DifficultyCard({
 
 function GameScreen({
   bestScore,
+  canUndo,
   howToOpen,
   onBack,
   onCellPress,
@@ -318,9 +389,16 @@ function GameScreen({
   onCloseHowTo,
   onOpenHowTo,
   onRestart,
+  onUndoCancel,
+  onUndoConfirm,
+  onUndoRequest,
   session,
+  undoConfirmOpen,
+  undoPrompt,
+  undoRemaining,
 }: {
   bestScore?: number
+  canUndo: boolean
   howToOpen: boolean
   onBack: () => void
   onCellPress: (row: number, col: number) => void
@@ -328,10 +406,17 @@ function GameScreen({
   onCloseHowTo: () => void
   onOpenHowTo: () => void
   onRestart: () => void
+  onUndoCancel: () => void
+  onUndoConfirm: () => void
+  onUndoRequest: () => void
   session: GameSession
+  undoConfirmOpen: boolean
+  undoPrompt?: (typeof UNDO_PROMPTS)[number]
+  undoRemaining: number
 }) {
   const boardSize = session.config.size
   const boardCellSize = boardSize === 11 ? 'clamp(24px, 2vw, 34px)' : 'clamp(30px, 2.5vw, 42px)'
+  const undoLabel = `Undo (${undoRemaining} left)`
 
   return (
     <div className="phone-frame">
@@ -377,6 +462,9 @@ function GameScreen({
             </div>
             <div className="hud-actions">
               <SecondaryButton fullWidth onClick={onRestart}>Restart</SecondaryButton>
+              <SecondaryButton fullWidth disabled={!canUndo} onClick={onUndoRequest}>
+                {undoLabel}
+              </SecondaryButton>
               <SecondaryButton fullWidth onClick={onOpenHowTo}>How To</SecondaryButton>
             </div>
           </aside>
@@ -411,6 +499,9 @@ function GameScreen({
                   <PrimaryButton fullWidth onClick={onRestart}>
                     {session.status === 'won' ? 'Play Again' : 'Try Again'}
                   </PrimaryButton>
+                  <SecondaryButton fullWidth disabled={!canUndo} onClick={onUndoRequest}>
+                    {undoLabel}
+                  </SecondaryButton>
                   <SecondaryButton fullWidth onClick={onChangeLevel}>
                     Change Level
                   </SecondaryButton>
@@ -426,6 +517,27 @@ function GameScreen({
                   ? 'Tight trap, clean finish. Try to beat your best step count next round.'
                   : 'The dot found the edge. Switch routes or try the larger board to learn the flow.'}
               </p>
+            </ModalCard>
+          </Overlay>
+        ) : null}
+
+        {undoConfirmOpen && undoPrompt ? (
+          <Overlay>
+            <ModalCard
+              eyebrow={`Undo ${MAX_UNDOS - undoRemaining + 1}`}
+              title="Undo Move"
+              actions={
+                <>
+                  <PrimaryButton fullWidth onClick={onUndoConfirm}>
+                    {undoPrompt.confirmLabel}
+                  </PrimaryButton>
+                  <SecondaryButton fullWidth onClick={onUndoCancel}>
+                    Keep Playing
+                  </SecondaryButton>
+                </>
+              }
+            >
+              <p className="modal-body">{undoPrompt.message}</p>
             </ModalCard>
           </Overlay>
         ) : null}
