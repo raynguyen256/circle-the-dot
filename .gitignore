@@ -3,6 +3,7 @@
 
 # Keep the repository ignore rules themselves.
 !.gitignore
+!render.yaml
 
 # Publish only the web game project.
 !web/
